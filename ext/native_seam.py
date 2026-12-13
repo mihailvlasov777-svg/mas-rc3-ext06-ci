@@ -2,8 +2,7 @@
 import asyncio, http.client, importlib.metadata, json, os, signal, socket, ssl, subprocess, sys, time, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sdk_uds import require_context
-import test_mtls as tls
+from sdk_uds import require_context, phase, report_failure
 ROOT=Path(__file__).resolve().parents[1]
 BUILD='f'*32
 CANARY='MAS_EXT06_SYNTHETIC_4CA9'
@@ -49,14 +48,19 @@ async def real_client(p,port):
     print('EXT06_REAL_SDK_MTLS_PASS',flush=True)
 
 def main():
+    phase('NATIVE', 'CONTEXT')
     require_context()
+    phase('NATIVE', 'INVENTORY')
     check(importlib.metadata.version('mcp')=='1.30.0','SDK_PIN')
     sys.path.insert(0,str(ROOT/'rc3/lab'))
     from sdk_child import inventory
     inventory()
+    phase('NATIVE', 'FIXTURE')
+    import test_mtls as tls
     proc=None; active=None
     try:
         tls.Wire.setUpClass();p=tls.Wire.p;port=tls.Wire.port
+        phase('NATIVE', 'SOCKET')
         (p/'mock.sock').rename(p/'old.sock')
         proc=subprocess.Popen([sys.executable,'-I','-B',str(ROOT/'ext/sdk_uds.py'),str(p/'mock.sock')],stdin=subprocess.DEVNULL,close_fds=True)
         for _ in range(100):
@@ -64,7 +68,9 @@ def main():
             if (p/'mock.sock').exists():break
             time.sleep(.05)
         else: raise RuntimeError('SDK_SOCKET_NOT_READY')
+        phase('NATIVE', 'CLIENT')
         asyncio.run(real_client(p,port))
+        phase('NATIVE', 'NEGATIVE')
         body=b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
         for extra in [(('Content-Encoding','gzip'),),(('MCP-Session-Id','fixture'),),(('Accept','application/json, text/event-stream'),('Accept','application/json, text/event-stream'))]:
             check(raw(p,port,body,extra)[0]>=400,'FORBIDDEN_HEADER_ACCEPTED')
@@ -72,6 +78,7 @@ def main():
         check(raw(p,port,body,cert='wrong_san')[0]>=400,'WRONG_SAN_ACCEPTED')
         print('EXT06_NEGATIVE_SEAM_PASS',flush=True)
         # Freeze the actual ingress and leave an active accepted connection.
+        phase('NATIVE', 'FREEZE')
         pid=int((p/'nginx.pid').read_text())
         check(pid>1 and int(Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()[1])==os.getpid(),'NGINX_NOT_OWN_CHILD')
         active=socket.create_connection(('127.0.0.1',port),timeout=2)
@@ -88,4 +95,10 @@ def main():
             proc.wait(timeout=5)
         tls.Wire.doClassCleanups()
 
-if __name__=='__main__': main()
+if __name__=='__main__':
+    phase('NATIVE', 'ENTRY')
+    try:
+        main()
+    except Exception as exc:
+        report_failure('NATIVE', exc)
+        sys.exit(1)

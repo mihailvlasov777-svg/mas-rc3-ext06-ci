@@ -36,7 +36,16 @@ sudo -n chown -R --no-dereference root:root "$venv"; sudo -n chmod -R go-w "$ven
 sudo -n systemd-run "${base[@]}" --wait --pipe --collect --property=RuntimeMaxSec=30s --property=DynamicUser=yes "${clean[@]}" "$venv/bin/python" -I -B -m pip --isolated --disable-pip-version-check check
 # Persistent one-shot marker remains until disposable VM deletion. No rearm.
 sudo -n mkdir -m 0700 "$stage/consumed"; sudo -n sync -f "$stage"
-cleanup(){ local rc=$?; sudo -n systemctl stop "$unit" >/dev/null 2>&1 || true; if ((rc)); then sudo -n systemctl show "$unit" -p Result -p ActiveState -p ExecMainStatus || true; fi; return "$rc"; }
+cleanup(){
+  local rc=$?
+  sudo -n systemctl stop "$unit" >/dev/null 2>&1 || true
+  if ((rc)); then
+    sudo -n systemctl show "$unit" -p Result -p ActiveState -p ExecMainStatus || true
+    # Export bounded allowlisted metadata only. Never print raw journal.
+    sudo -n journalctl -u "$unit" --no-pager -o cat | LC_ALL=C grep -Ex '^(EXT06_DIAG_(NATIVE|SDK) (PHASE (ENTRY|CONTEXT|INVENTORY|FIXTURE|SOCKET|CLIENT|NEGATIVE|FREEZE|APP|SERVE)|ERROR (AssertionError|RuntimeError|ValueError|TypeError|ImportError|ModuleNotFoundError|AttributeError|OSError|PermissionError|FileNotFoundError|CalledProcessError|TimeoutError|ConnectError|HTTPStatusError|SSLError|ExceptionGroup|ReadTimeout|RemoteProtocolError|McpError|ConnectionRefusedError|KeyError|Other) (native_seam\.py|sdk_uds\.py|test_mtls\.py|sdk_child\.py|server\.py|lab_core\.py|assert_contract\.py|admission\.py|unknown):[0-9]{1,5})|INSTALLED_PINS_PASS 29|EXT06_REAL_SDK_MTLS_PASS|EXT06_NEGATIVE_SEAM_PASS|EXT06_READY_FROZEN_INGRESS)$' | head -n 40 || true
+  fi
+  return "$rc"
+}
 trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 read -r wall_end start end < <(/usr/bin/python3 -I -B -c 'import time; n=time.clock_gettime_ns(time.CLOCK_BOOTTIME); print(int(time.time())+60,n,n+60_000_000_000)')
 sudo -n systemd-run "${base[@]}" --unit="$unit" --property=DynamicUser=yes --property=RuntimeMaxSec=54s --property=LimitNOFILE=128 --property=StandardOutput=journal --property=StandardError=journal "${clean[@]}" MAS_LAB_MODE=local MAS_LAB_BUILD=ffffffffffffffffffffffffffffffff MAS_LAB_HOST=127.0.0.1:18082 "MAS_LAB_EXPIRES_UNIX=$wall_end" "MAS_LAB_LEASE_END_NS=$end" "$venv/bin/python" -I -B "$stage/ext/native_seam.py"

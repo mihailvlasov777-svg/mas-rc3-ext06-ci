@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo 'ed017509d706681cc6bccf0056007394f6943edd6e549fdc708d43860b01c6b6  SHA256SUMS.txt' | sha256sum -c -
+          echo 'ebcc554c93cc728cd87725083b4a7efc73404a73cfe5c002d12f2c1899c39783  SHA256SUMS.txt' | sha256sum -c -
           sha256sum -c SHA256SUMS.txt
           bash -n ext/run_native.sh
       - name: Native private synthetic seam
