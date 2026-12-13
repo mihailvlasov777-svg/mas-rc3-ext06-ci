@@ -1,0 +1,42 @@
+name: EXT06 native synthetic seam
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [expiry, crash]
+    steps:
+      - name: Require authorized public hosted manual CI
+        shell: bash
+        env:
+          PUBLIC_REPO: ${{ github.event.repository.private == false }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          test "$PUBLIC_REPO" = true
+          test "$EVENT_NAME" = workflow_dispatch
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify source before execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'ed017509d706681cc6bccf0056007394f6943edd6e549fdc708d43860b01c6b6  SHA256SUMS.txt' | sha256sum -c -
+          sha256sum -c SHA256SUMS.txt
+          bash -n ext/run_native.sh
+      - name: Native private synthetic seam
+        shell: bash
+        env:
+          PUBLIC_REPO: ${{ github.event.repository.private == false }}
+          EVENT_NAME: ${{ github.event_name }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: bash ext/run_native.sh "$SCENARIO"

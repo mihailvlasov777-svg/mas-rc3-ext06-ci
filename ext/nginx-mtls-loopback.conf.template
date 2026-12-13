@@ -1,0 +1,78 @@
+# Local proof only. No public bind, no deploy mode. Auth backend is test fixture.
+worker_processes 1;
+master_process off;
+daemon off;
+pid nginx.pid;
+error_log /dev/null emerg;
+events { worker_connections 32; }
+http {
+    access_log off;
+    server_tokens off;
+    client_header_timeout 2s;
+    client_body_timeout 2s;
+    client_header_buffer_size 1k;
+    large_client_header_buffers 2 4k;
+    client_max_body_size 8k;
+    client_body_buffer_size 8k;
+    client_body_temp_path body;
+    proxy_temp_path proxy;
+    fastcgi_temp_path fastcgi;
+    uwsgi_temp_path uwsgi;
+    scgi_temp_path scgi;
+    keepalive_timeout 0;
+    send_timeout 2s;
+    limit_conn_zone $server_name zone=lab:1m;
+    server {
+        listen 127.0.0.1:@PORT@ ssl backlog=16;
+        server_name localhost;
+        ssl_certificate server.pem;
+        ssl_certificate_key server.key;
+        ssl_client_certificate ca.pem;
+        ssl_verify_client on;
+        ssl_verify_depth 2;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_session_cache off;
+        ssl_session_tickets off;
+        limit_conn lab 4;
+        limit_conn_status 429;
+        location = /mcp {
+            if ($http_host != "127.0.0.1:@PORT@") { return 421; }
+            if ($request_method != POST) { return 405; }
+            if ($request_uri != /mcp) { return 404; }
+            if ($http_origin != "") { return 403; }
+            auth_request /_mas_internal_admission;
+            proxy_http_version 1.1;
+            # Preserve raw protocol header multiplicity for the RC3 Gate.
+            # Never forward client-supplied admission or credential metadata.
+            proxy_pass_request_headers on;
+            proxy_set_header Host 127.0.0.1:18082;
+            proxy_set_header Authorization "";
+            proxy_set_header Cookie "";
+            proxy_set_header X-MAS-Peer-Cert "";
+            proxy_set_header X-MAS-TLS-Verified "";
+            proxy_set_header X-Forwarded-For "";
+            proxy_set_header X-Forwarded-Proto "";
+            proxy_set_header Forwarded "";
+            proxy_set_header Connection close;
+            proxy_request_buffering on;
+            proxy_buffering off;
+            proxy_connect_timeout 1s;
+            proxy_send_timeout 2s;
+            proxy_read_timeout 12s;
+            proxy_pass http://unix:@MOCK@:/mcp;
+        }
+        location = /_mas_internal_admission {
+            internal;
+            proxy_pass_request_body off;
+            proxy_pass_request_headers off;
+            proxy_set_header Content-Length "";
+            proxy_set_header X-MAS-Peer-Cert $ssl_client_escaped_cert;
+            proxy_set_header X-MAS-TLS-Verified $ssl_client_verify;
+            proxy_connect_timeout 1s;
+            proxy_send_timeout 1s;
+            proxy_read_timeout 1s;
+            proxy_pass http://unix:@AUTH@:/verify;
+        }
+        location / { return 404; }
+    }
+}
