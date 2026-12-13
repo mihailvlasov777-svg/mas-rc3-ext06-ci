@@ -33,7 +33,7 @@ async def real_client(p,port):
     check=unittest.TestCase()
     async with asyncio.timeout(18):
         async with httpx.AsyncClient(verify=ctx,trust_env=False,timeout=5) as client:
-            async with streamable_http_client(f'https://127.0.0.1:{port}/mcp',httpx_client=client) as streams:
+            async with streamable_http_client(f'https://127.0.0.1:{port}/mcp',http_client=client) as streams:
                 read,write,_=streams
                 async with ClientSession(read,write,client_info=types.Implementation(name='mas-ext06-ci',version='1')) as session:
                     init=await session.initialize();check.assertTrue(init.protocolVersion)
